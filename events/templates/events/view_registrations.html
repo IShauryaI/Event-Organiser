@@ -3,7 +3,7 @@
 {% block content %}
 
 <div class="mb-4">
-    <a href="{% url 'organizer_dashboard' %}" class="btn btn-secondary">← Back to Dashboard</a>
+    <a href="{% url 'my_profile' %}" class="btn btn-secondary">← Back to Dashboard</a>
 </div>
 
 <div class="card">
@@ -34,7 +34,7 @@
                             </td>
                             <td>{{ registration.volunteer.email }}</td>
                             <td>
-                                <span class="badge bg-{{ registration.status == 'confirmed' and 'success' or 'warning' }}">
+                                <span class="badge bg-{% if registration.status == 'confirmed' %}success{% else %}warning{% endif %}">
                                     {{ registration.get_status_display }}
                                 </span>
                             </td>

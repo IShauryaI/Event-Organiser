@@ -10,7 +10,11 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import os
+import sys
 from pathlib import Path
+
+from decouple import Csv, config
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -20,12 +24,13 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-jnf79ry6oimwzmjn6l=)z$hpjhevn=-du@us-t5)$m7hsge8dk'
+DEBUG = config('DEBUG', default=False, cast=bool)
+SECRET_KEY = config('SECRET_KEY', default='local-work-only' if DEBUG else '')
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
 
-ALLOWED_HOSTS = []
+
+ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='localhost,127.0.0.1,testserver', cast=Csv())
 
 
 # Application definition
@@ -73,6 +78,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'events.context_processors.google_login',
             ],
         },
     },
@@ -133,8 +139,6 @@ STATIC_URL = 'static/'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-import os
-
 # Media files (uploaded images)
 MEDIA_URL = '/media/'
 MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
@@ -149,22 +153,15 @@ LOGIN_REDIRECT_URL = 'home'
 LOGOUT_REDIRECT_URL = 'home'
 LOGIN_URL = 'login'
 
-# Email Configuration (for testing, prints emails to console)
-# Email Configuration
-# For development (prints to console)
-# EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
-
-# Email Configuration - REAL EMAILS
-EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+# Email. Without an account in .env, messages are printed in the terminal.
+EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='')
+EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
+EMAIL_BACKEND = f"django.core.mail.backends.{'smtp' if EMAIL_HOST_USER else 'console'}.EmailBackend"
 EMAIL_HOST = 'smtp.gmail.com'
 EMAIL_PORT = 465
 EMAIL_USE_SSL = True
-EMAIL_USE_TLS = False
-EMAIL_HOST_USER = 'niketbhatt28@gmail.com'
-EMAIL_HOST_PASSWORD = 'vbhq enoi mqgx dspg'  # Replace with your app password!
-DEFAULT_FROM_EMAIL = 'niketbhatt28@gmail.com'
-SERVER_EMAIL = 'niketbhatt28@gmail.com'
-
+DEFAULT_FROM_EMAIL = SERVER_EMAIL = EMAIL_HOST_USER or 'greenevents@example.com'
+CONTACT_EMAIL = config('CONTACT_EMAIL', default=DEFAULT_FROM_EMAIL)
 
 # Django-allauth settings
 SITE_ID = 1
@@ -175,9 +172,8 @@ AUTHENTICATION_BACKENDS = [
 ]
 
 # Allauth settings
-ACCOUNT_EMAIL_REQUIRED = True
-ACCOUNT_USERNAME_REQUIRED = True
-ACCOUNT_AUTHENTICATION_METHOD = 'username_email'
+ACCOUNT_SIGNUP_FIELDS = ['email*', 'username*', 'password1*', 'password2*']
+ACCOUNT_LOGIN_METHODS = {'username', 'email'}
 ACCOUNT_EMAIL_VERIFICATION = 'none'
 SOCIALACCOUNT_AUTO_SIGNUP = True
 
@@ -195,9 +191,16 @@ SOCIALACCOUNT_PROVIDERS = {
         'AUTH_PARAMS': {
             'access_type': 'online',
         },
+        'APPS': [
+            {'client_id': config('GOOGLE_OAUTH_CLIENT_ID'), 'secret': config('GOOGLE_OAUTH_SECRET')},
+        ] if config('GOOGLE_OAUTH_CLIENT_ID', default='') else [],
 
     }
 }
 
 # Custom adapter to handle Google signup
 SOCIALACCOUNT_ADAPTER = 'events.adapters.CustomSocialAccountAdapter'
+
+# Fast password hashing for tests only
+if 'test' in sys.argv:
+    PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']

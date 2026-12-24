@@ -14,6 +14,7 @@
                         <p class="text-muted">Login to continue your green journey</p>
                     </div>
 
+                    {% if google_login %}
                     <!-- Google Login Button -->
                     <div class="d-grid gap-2 mb-4">
                         <a href="{% provider_login_url 'google' %}"
@@ -33,6 +34,7 @@
                         <hr style="border-top: 1px solid #e0e0e0;">
                         <span style="position: absolute; top: -12px; left: 50%; transform: translateX(-50%); background: white; padding: 0 20px; color: #999; font-size: 14px; font-weight: 500;">OR</span>
                     </div>
+                    {% endif %}
 
                     <!-- Display form errors -->
                     {% if form.errors %}

@@ -2,6 +2,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import login, logout, authenticate
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
+from django.views.decorators.http import require_POST
 from django.core.mail import send_mail
 from django.conf import settings
 from django.db.models import Q, Count, Sum
@@ -10,6 +11,7 @@ from datetime import datetime, timedelta
 from allauth.socialaccount.models import SocialAccount
 from django.db.models.functions import TruncMonth
 from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
+from .registration import CannotRegister, cancel, email_organizer, email_volunteer, fill_free_spots, register
 from .models import Event, EventRegistration, VolunteerProfile, OrganizerProfile, UserHistory
 from .forms import (
     VolunteerSignupForm, OrganizerSignupForm, EventForm,
@@ -232,7 +234,7 @@ def home(request):
             events = events.filter(category=category)
 
     # Add registration count to each event
-    events = events.annotate(registration_count=Count('registrations'))
+    events = events.annotate(registration_count=Count('registrations', filter=Q(registrations__status='confirmed')))
 
     # ========== ADD PAGINATION ==========
     paginator = Paginator(events, 20)
@@ -273,19 +275,18 @@ def contact(request):
             subject = form.cleaned_data['subject']
             message = form.cleaned_data['message']
 
-            # Send email to niketbhatt28@gmail.com
             try:
                 send_mail(
                     f'GreenEvents Contact: {subject}',
                     f'From: {name} ({email})\n\n{message}',
-                    settings.EMAIL_HOST_USER,  # From address
-                    ['niketbhatt28@gmail.com'],  # To address
+                    settings.DEFAULT_FROM_EMAIL,
+                    [settings.CONTACT_EMAIL],
                     fail_silently=False,
                 )
                 messages.success(request, 'Thank you! Your message has been sent successfully.')
                 return redirect('contact')
-            except Exception as e:
-                messages.error(request, f'Sorry, there was an error sending your message: {str(e)}')
+            except OSError:
+                messages.error(request, 'Sorry, your message could not be sent. Please try again later.')
     else:
         form = ContactForm()
 
@@ -478,7 +479,7 @@ def event_detail(request, event_id):
 
     # Get registration count
     registration_count = event.registrations.filter(status='confirmed').count()
-    available_spots = event.capacity - registration_count
+    available_spots = event.spots_remaining()
 
     context = {
         'event': event,
@@ -526,7 +527,9 @@ def edit_event(request, event_id):
     if request.method == 'POST':
         form = EventForm(request.POST, request.FILES, instance=event)
         if form.is_valid():
-            form.save()
+            event = form.save()
+            for person in fill_free_spots(event):  # The organizer may have added spots
+                email_volunteer(person)
             messages.success(request, f'Event "{event.title}" updated successfully!')
             return redirect('event_detail', event_id=event.id)
     else:
@@ -557,193 +560,39 @@ def delete_event(request, event_id):
 # ==================== REGISTRATION VIEWS ====================
 
 @login_required
+@require_POST
 def register_for_event(request, event_id):
     """Register for an event (volunteers only)"""
     event = get_object_or_404(Event, pk=event_id)
-
-    # Check if user is a volunteer
     if not hasattr(request.user, 'volunteer_profile'):
         messages.error(request, 'Only volunteers can register for events.')
         return redirect('event_detail', event_id=event.id)
-
-    # Check if already registered (including cancelled - allow re-registration if cancelled)
-    existing_registration = EventRegistration.objects.filter(
-        volunteer=request.user,
-        event=event
-    ).first()
-
-    if existing_registration:
-        if existing_registration.status in ['confirmed', 'waitlist']:
-            messages.warning(request, 'You are already registered for this event.')
-            return redirect('event_detail', event_id=event.id)
-        elif existing_registration.status == 'cancelled':
-            # Allow re-registration - update existing registration
-            confirmed_count = event.registrations.filter(status='confirmed').count()
-
-            if confirmed_count < event.capacity:
-                existing_registration.status = 'confirmed'
-                message_text = f'Successfully re-registered for "{event.title}"! 🎉'
-            else:
-                existing_registration.status = 'waitlist'
-                message_text = f'You have been added to the waitlist for "{event.title}".'
-
-            existing_registration.registered_at = timezone.now()
-            existing_registration.save()
-
-            messages.success(request, message_text)
-            return redirect('event_detail', event_id=event.id)
-
-    # Check capacity for new registration
-    confirmed_count = event.registrations.filter(status='confirmed').count()
-
-    if confirmed_count < event.capacity:
-        status = 'confirmed'
-        message_text = f'Successfully registered for "{event.title}"! 🎉'
+    try:
+        registration = register(request.user, event.id)
+    except CannotRegister as problem:
+        messages.warning(request, str(problem))
+        return redirect('event_detail', event_id=event.id)
+    UserHistory.objects.create(user=request.user, event=event)
+    email_volunteer(registration)
+    email_organizer(registration)
+    if registration.status == 'confirmed':
+        messages.success(request, f'Successfully registered for "{event.title}"! 🎉')
     else:
-        status = 'waitlist'
-        message_text = f'You have been added to the waitlist for "{event.title}".'
-
-    # Create registration
-    registration = EventRegistration.objects.create(
-        volunteer=request.user,
-        event=event,
-        status=status
-    )
-
-    # Create user history
-    UserHistory.objects.create(
-        user=request.user,
-        event=event
-    )
-
-    # Send confirmation email to volunteer (acts as ticket)
-    try:
-        email_subject = f'🎟️ Your Event Ticket - {event.title}'
-        email_body = f'''
-Dear {request.user.first_name or request.user.username},
-
-🎉 Congratulations! Your registration has been confirmed.
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-📋 EVENT DETAILS
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-🌱 Event: {event.title}
-📅 Date: {event.date.strftime("%B %d, %Y")}
-⏰ Time: {event.date.strftime("%I:%M %p")}
-📍 Location: {event.location}
-👥 Category: {event.get_category_display()}
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-✅ REGISTRATION STATUS: {status.upper()}
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-📧 Volunteer: {request.user.get_full_name() or request.user.username}
-📬 Email: {request.user.email}
-🆔 Registration ID: {EventRegistration.objects.filter(volunteer=request.user, event=event).first().id if EventRegistration.objects.filter(volunteer=request.user, event=event).exists() else 'N/A'}
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-💚 Thank you for being part of the green movement!
-
-Please save this email as your event ticket. Show this confirmation at the event.
-
-Need to cancel? Log in to your GreenEvents profile to manage your registrations.
-
-Best regards,
-The GreenEvents Team
-🌍 Making the world greener, one event at a time!
-        '''
-
-        send_mail(
-            email_subject,
-            email_body,
-            settings.EMAIL_HOST_USER,
-            [request.user.email],
-            fail_silently=True,
-        )
-    except Exception as e:
-        print(f"Error sending volunteer email: {e}")
-
-    # Send notification email to organizer
-    try:
-        organizer_email = event.organizer.email
-        email_subject = f'📝 New Registration for {event.title}'
-        email_body = f'''
-Dear {event.organizer.first_name or event.organizer.username},
-
-Great news! A new volunteer has registered for your event.
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-📋 EVENT DETAILS
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-🌱 Event: {event.title}
-📅 Date: {event.date.strftime("%B %d, %Y at %I:%M %p")}
-📍 Location: {event.location}
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-👤 VOLUNTEER DETAILS
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-Name: {request.user.get_full_name() or request.user.username}
-Email: {request.user.email}
-Status: {status.upper()}
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-📊 CURRENT REGISTRATIONS
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-Total Confirmed: {EventRegistration.objects.filter(event=event, status='confirmed').count()}
-Capacity: {event.capacity}
-Remaining Spots: {event.capacity - EventRegistration.objects.filter(event=event, status='confirmed').count()}
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-You can view all registrations and manage your event in your organizer dashboard.
-
-Best regards,
-The GreenEvents Team
-🌍 Supporting your green initiatives!
-        '''
-
-        send_mail(
-            email_subject,
-            email_body,
-            settings.EMAIL_HOST_USER,
-            [organizer_email],
-            fail_silently=True,
-        )
-    except Exception as e:
-        print(f"Error sending organizer email: {e}")
-
-    messages.success(request, message_text)
+        messages.success(request, f'You have been added to the waitlist for "{event.title}".')
     return redirect('event_detail', event_id=event.id)
 
 
 @login_required
+@require_POST
 def cancel_registration(request, event_id):
-    """Cancel registration for an event"""
-    event = get_object_or_404(Event, pk=event_id)
-
+    """Cancel registration for an event and give the spot to the next person waiting"""
     registration = get_object_or_404(
-        EventRegistration,
-        volunteer=request.user,
-        event=event,
-        status__in=['confirmed', 'waitlist']
+        EventRegistration, volunteer=request.user, event_id=event_id, status__in=['confirmed', 'waitlist']
     )
-
-    # Cancel the registration
-    registration.status = 'cancelled'
-    registration.save()
-
-    # Create user history
-    UserHistory.objects.create(
-        user=request.user,
-        event=event
-    )
-
-    messages.success(request, f'Registration cancelled for "{event.title}". You can re-register anytime!')
+    for person in cancel(registration):
+        email_volunteer(person)
+    UserHistory.objects.create(user=request.user, event=registration.event)
+    messages.success(request, f'Registration cancelled for "{registration.event.title}". You can re-register anytime!')
     return redirect('my_profile')
 
 
