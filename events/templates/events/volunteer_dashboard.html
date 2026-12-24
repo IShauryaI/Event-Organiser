@@ -61,7 +61,7 @@
                                         </td>
                                         <td style="white-space: nowrap;">{{ reg.event.date|date:"M d" }}</td>
                                         <td>{% if reg.status == 'confirmed' %}<span class="badge bg-success">✓</span>{% else %}<span class="badge bg-warning">⏱</span>{% endif %}</td>
-                                        <td><a href="{% url 'cancel_registration' reg.event.id %}" class="text-danger" onclick="return confirm('Cancel?')"><i class="bi bi-x"></i></a></td>
+                                        <td><form method="post" action="{% url 'cancel_registration' reg.event.id %}" class="d-inline" onsubmit="return confirm('Cancel this registration?')">{% csrf_token %}<button type="submit" class="btn btn-link text-danger p-0">Cancel</button></form></td>
                                     </tr>
                                     {% endfor %}
                                 </tbody>
