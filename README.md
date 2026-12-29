@@ -9,6 +9,13 @@ A website where volunteers find and join local environmental events, and organiz
 
 [Live demo](https://greenevents.pythonanywhere.com)
 
+## Screenshots
+
+| | |
+| --- | --- |
+| ![The welcome page](docs/screenshots/welcome.png)<br>The welcome page | ![Upcoming events](docs/screenshots/events.png)<br>Upcoming events |
+| ![What an organizer sees](docs/screenshots/organizer.png)<br>What an organizer sees | ![What a volunteer sees](docs/screenshots/volunteer.png)<br>What a volunteer sees |
+
 ## What it does
 
 **Volunteers** can search events, filter by eight categories, join with one click, and see their history, points and rank.
