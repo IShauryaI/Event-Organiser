@@ -1,5 +1,10 @@
 # GreenEvents
 
+[![Tests](https://github.com/IShauryaI/Event-Organiser/actions/workflows/test.yml/badge.svg)](https://github.com/IShauryaI/Event-Organiser/actions/workflows/test.yml)
+[![Python 3.12+](https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Django 5.2](https://img.shields.io/badge/Django-5.2-092E20?logo=django&logoColor=white)](https://www.djangoproject.com/)
+[![Bootstrap 5.3](https://img.shields.io/badge/Bootstrap-5.3-7952B3?logo=bootstrap&logoColor=white)](https://getbootstrap.com/)
+
 A website where volunteers find and join local environmental events, and organizers run them. Built by a team of five for COMP-8347 at the University of Windsor in Fall 2025.
 
 [Live demo](https://greenevents.pythonanywhere.com)
